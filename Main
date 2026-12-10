@@ -1,0 +1,147 @@
+import java.io.*;
+import java.util.*;
+
+class TfidfVectorizer {
+    Map<String, Integer> vocabulary = new LinkedHashMap<>();
+    double[] idf;
+    void fit(List<String> documents) {
+        Map<String, Integer> df = new HashMap<>();
+        for (String doc : documents) {
+            Set<String> words = tokenize(doc);
+            for (String word : words) {
+                df.put(word, df.getOrDefault(word, 0)+1);
+            }
+        }
+        int index = 0;
+        for (String word : df.keySet()) {
+            vocabulary.put(word, index++);
+        }
+        idf = new double[vocabulary.size()];
+        for (String word : vocabulary.keySet()) {
+            int i = vocabulary.get(word);
+            idf[i] = Math.log(
+                (1.0+documents.size()) /
+                (1.0 + df.get(word))
+            )+1.0;
+        }
+    }
+    double[] transform(String document) {
+        double[] vector = new double[vocabulary.size()];
+        String[] words = tokenizeArray(document);
+        Map<String, Integer> tf = new HashMap<>();
+        for (String word : words) {
+            if (vocabulary.containsKey(word)) {
+                tf.put(word, tf.getOrDefault(word, 0)+1);
+            }
+        }
+        for (String word : tf.keySet()) {
+            int index = vocabulary.get(word);
+            double termFrequency = (double) tf.get(word) / words.length;
+            vector[index] = termFrequency * idf[index];
+        }
+        return vector;
+    }
+    Set<String> tokenize(String text) {
+        return new HashSet<>(Arrays.asList(tokenizeArray(text)));
+    }
+    String[] tokenizeArray(String text) {
+        String t = text.toLowerCase()
+            .replaceAll("[^a-z0-9\\s]", "")
+            .trim();
+        if (t.isEmpty()) {
+            return new String[0];
+        }
+        return text.split("\\s+");
+    }
+}
+
+class LogisticRegression {
+    double[] weights;
+    double bias = 0.0;
+    double learningRate = 0.1;
+    void train(double[][] X, int[] y, int epochs) {
+        int features = X[0].length;
+        weights = new double[features];
+        Random random = new Random(42);
+        for (int epoch=0; epoch < epochs; epoch++) {
+            List<Integer> indices = new ArrayList<>();
+            for (int i=0; i < X.length; i++) {
+                indices.add(i);
+            }
+            Collections.shuffle(indices, random);
+            double totalLoss = 0.0;
+            for (int index : indices) {
+                double prediction = predictProbability(X[index]);
+                int actual = y[index];
+                double p = Math.max(
+                    1e-15,
+                    Math.min(1.0-1e-15, prediction)
+                );
+                double loss = -(
+                    actual*Math.log(p)+
+                    (1-actual)*Math.log(1-p)
+                );
+                totalLoss += loss;
+                double error = prediction-actual;
+                for (int j=0; j < features; j++) {
+                    weights[j] -= learningRate * error * X[index][j];
+                }
+                bias -= learningRate * error;
+            }
+            if ((epoch+1)%100 == 0) {
+                System.out.println(String.format(
+                    "Epoch %d, Loss: %.6f%n",
+                    epoch+1,
+                    totalLoss/X.length
+                ));
+            }
+        }
+        System.out.println("The AI has finished its training on the data.");
+    }
+    double predictProbability(double[] X) {
+        double z = bias;
+        for (int i=0; i < weights.length; i++) {
+            z += weights[i] * X[i];
+        }
+        if (z >= 0) {
+            return 1.0 / (1.0 + Math.exp(-z));
+        }
+        double exp = Math.exp(z);
+        return exp / (1.0 + exp);
+    }
+    int predict(double[] X) {
+        return (predictProbability(X) >= 0.5) ? 1 : 0;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        List<String> documents = Arrays.asList(
+            "I love you",
+            "You are excellent",
+            "Amazing person, great character",
+            "I hate you",
+            "You are terrible",
+            "Bad person, poor character"
+        );
+        int[] labels = {1, 1, 1, 0, 0, 0};
+        String[] emotion = {"Negative", "Positive"};
+        TfidfVectorizer vectorizer = new TfidfVectorizer();
+        vectorizer.fit(documents);
+        double[][] X = new double[documents.size()][];
+        for (int i=0; i < documents.size(); i++) {
+            X[i] = vectorizer.transform(documents.get(i));
+        }
+        LogisticRegression model = new LogisticRegression();
+        model.learningRate = 0.1;
+        model.train(X, labels, 1000);
+        System.out.println("\n[Very small demo AI for predicting emotion from a text.]");
+        System.out.println("Enter a text:");
+        Scanner s = new Scanner(System.in);
+        String test = s.nextLine();
+        double[] testVector = vectorizer.transform(test);
+        double probability = model.predictProbability(testVector);
+        int prediction = model.predict(testVector);
+        System.out.println(String.format("Emotion: %s, %.6f%n%% chances", emotion[prediction], 100*probability));
+    }
+}
